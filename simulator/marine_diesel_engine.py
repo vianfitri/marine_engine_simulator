@@ -10,11 +10,13 @@ from PySide6.QtGui import QPainter, QColor, QPen, QBrush, QLinearGradient, QFont
 
 
 class EngineCrossSectionWidget(QWidget):
-    """Widget kustom untuk menggambar penampang samping Weichai X6170ZC-5 (Inline-6)"""
+    """Widget kustom untuk menggambar penampang samping Weichai X6170ZC-5 (Inline-6) dengan Katup & Turbocharger"""
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumSize(780, 380)
-        self.crank_angle = 0.0  # dalam derajat
+        self.setMinimumSize(820, 440)
+        self.crank_angle = 0.0  # dalam derajat (0 - 720)
+        self.turbo_angle = 0.0  # sudut putar baling-baling turbo
+        self.boost_pressure = 0.0  # Bar
         self.rpm = 0.0
         self.firing_order_phases = [0, 240, 120, 120, 240, 0]  # Offset sudut 1-5-3-6-2-4
         self.fuel_flow = 0.0
@@ -34,34 +36,87 @@ class EngineCrossSectionWidget(QWidget):
         # Latar belakang ruang mesin
         painter.fillRect(0, 0, w, h, QColor("#181c20"))
 
-        # Gambar Blok Mesin Utama (Engine Block)
-        block_x, block_y = 70, 60
-        block_w, block_h = w - 140, 260
+        # Ukuran & Posisi Blok Mesin (diturunkan agar ada ruang untuk Cylinder Head & Turbo)
+        block_x, block_y = 70, 125
+        block_w, block_h = w - 160, 250
+
+        # ---------------------------------------------------------
+        # 1. MANIFOLD & TURBOCHARGER (Bagian Atas Blok)
+        # ---------------------------------------------------------
+        cyl_area_w = block_w - 80
+        cyl_spacing = cyl_area_w / 6.0
+        start_x = block_x + 40
+
+        # Pipa Exhaust Manifold (Merah gelap/Tembaga)
+        exhaust_y = block_y - 35
+        painter.setPen(QPen(QColor("#9b2c2c"), 10, Qt.SolidLine, Qt.RoundCap))
+        painter.drawLine(QPointF(start_x + 25, exhaust_y), QPointF(block_x + block_w - 15, exhaust_y))
+
+        # Pipa Intake Manifold (Biru udara)
+        intake_y = block_y - 58
+        intake_color = QColor("#2b6cb0") if self.boost_pressure < 0.5 else QColor("#4299e1")
+        painter.setPen(QPen(intake_color, 10, Qt.SolidLine, Qt.RoundCap))
+        painter.drawLine(QPointF(start_x + 25, intake_y), QPointF(block_x + block_w - 15, intake_y))
+
+        # Rumah Turbocharger di sisi kanan atas
+        turbo_cx = block_x + block_w + 18
+        turbo_cy = block_y - 46
+
+        # Sisi Kompresor (Biru) - Atas
+        painter.setPen(QPen(QColor("#63b3ed"), 2))
+        painter.setBrush(QColor("#2c5282"))
+        painter.drawEllipse(QPointF(turbo_cx, turbo_cy - 12), 20, 20)
+
+        # Sisi Turbin Gas Buang (Merah Panas) - Bawah
+        painter.setPen(QPen(QColor("#fc8181"), 2))
+        painter.setBrush(QColor("#742a2a"))
+        painter.drawEllipse(QPointF(turbo_cx, turbo_cy + 14), 22, 22)
+
+        # Baling-baling Turbocharger (Berputar)
+        self._draw_impeller(painter, turbo_cx, turbo_cy - 12, 14, self.turbo_angle, QColor("#bee3f8"))
+        self._draw_impeller(painter, turbo_cx, turbo_cy + 14, 15, -self.turbo_angle, QColor("#fed7d7"))
+
+        # Poros penghubung tengah turbo
+        painter.setPen(QPen(QColor("#cbd5e0"), 3))
+        painter.drawLine(QPointF(turbo_cx, turbo_cy - 12), QPointF(turbo_cx, turbo_cy + 14))
+
+        # Label Turbocharger
+        painter.setPen(QColor("#e2e8f0"))
+        painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
+        painter.drawText(QRectF(turbo_cx - 45, turbo_cy - 52, 90, 18), Qt.AlignCenter, "TURBOCHARGER")
+
+        # ---------------------------------------------------------
+        # 2. BLOK MESIN & CYLINDER HEAD
+        # ---------------------------------------------------------
         painter.setPen(QPen(QColor("#4a5568"), 3))
         painter.setBrush(QColor("#2d3748"))
         painter.drawRoundedRect(block_x, block_y, block_w, block_h, 12, 12)
 
+        # Cylinder Head Cover
+        painter.setPen(QPen(QColor("#718096"), 2))
+        painter.setBrush(QColor("#3a4659"))
+        painter.drawRoundedRect(block_x + 10, block_y - 18, block_w - 20, 26, 5, 5)
+
         # Label Mesin
         painter.setPen(QColor("#a0aec0"))
-        painter.setFont(QFont("Segoe UI", 10, QFont.Bold))
-        painter.drawText(block_x + 15, block_y + 22, "WEICHAI X6170ZC-5 | INLINE-6 MARINE DIESEL (SIDE SECTION)")
+        painter.setFont(QFont("Segoe UI", 9, QFont.Bold))
+        painter.drawText(block_x + 15, block_y + 24, "WEICHAI X6170ZC-5 | INLINE-6 MARINE DIESEL (VALVETRAIN & TURBO)")
 
-        # Gambar Oil Pan (Karter Oli) di bagian bawah
-        pan_y = block_y + block_h - 45
+        # Oil Pan (Karter Oli)
+        pan_y = block_y + block_h - 42
         painter.setPen(QPen(QColor("#2c3e50"), 2))
         painter.setBrush(QColor("#1a202c"))
-        painter.drawRoundedRect(block_x + 20, pan_y, block_w - 40, 40, 6, 6)
+        painter.drawRoundedRect(block_x + 20, pan_y, block_w - 40, 38, 6, 6)
 
-        # Level Oli di dalam Karter
-        oil_h = max(0, (self.oil_level / 100.0) * 32)
+        oil_h = max(0, (self.oil_level / 100.0) * 30)
         if oil_h > 0:
             oil_color = QColor("#d69e2e") if self.oil_pressure > 1.0 else QColor("#b7791f")
             oil_color.setAlpha(200)
             painter.setBrush(oil_color)
             painter.setPen(Qt.NoPen)
-            painter.drawRoundedRect(block_x + 22, pan_y + 38 - oil_h, block_w - 44, oil_h, 3, 3)
+            painter.drawRoundedRect(block_x + 22, pan_y + 36 - oil_h, block_w - 44, oil_h, 3, 3)
 
-        # Gambar Electric Starter Motor (Sisi Kiri Bawah / Flywheel)
+        # Electric Starter Motor
         starter_rect = QRectF(block_x - 45, pan_y - 35, 45, 32)
         painter.setPen(QPen(QColor("#718096"), 2))
         painter.setBrush(QColor("#e53e3e") if self.starter_active else QColor("#4a5568"))
@@ -70,60 +125,95 @@ class EngineCrossSectionWidget(QWidget):
         painter.setFont(QFont("Segoe UI", 7, QFont.Bold))
         painter.drawText(starter_rect, Qt.AlignCenter, "START\nMTR")
 
-        # Gambar 6 Silinder (Inline 6)
-        cyl_area_w = block_w - 100
-        cyl_spacing = cyl_area_w / 6.0
-        start_x = block_x + 50
+        # ---------------------------------------------------------
+        # 3. SILINDER, PISTON, DAN KATUP (INTAKE / EXHAUST)
+        # ---------------------------------------------------------
         crank_center_y = pan_y - 25
-        stroke_radius = 28.0
-        rod_length = 72.0
+        stroke_radius = 26.0
+        rod_length = 68.0
 
         for i in range(6):
             cx = start_x + (i + 0.5) * cyl_spacing
-            # Sudut total untuk siklus 4-tak (0 - 720 derajat)
             phase = (self.crank_angle + self.firing_order_phases[i] + (360 if i in [1, 2, 4] else 0)) % 720
             rad = math.radians(phase % 360)
 
-            # Posisi crank pin
             crank_pin_x = cx + math.sin(rad) * stroke_radius
             crank_pin_y = crank_center_y - math.cos(rad) * stroke_radius
 
-            # Posisi Piston (Y)
             dx = crank_pin_x - cx
             dy_rod = math.sqrt(max(0, rod_length**2 - dx**2))
             piston_pin_y = crank_pin_y - dy_rod
-            piston_top_y = piston_pin_y - 22
+            piston_top_y = piston_pin_y - 20
 
-            # Dinding Liner Silinder
             liner_w = cyl_spacing * 0.65
             liner_x = cx - liner_w / 2
-            liner_top_y = block_y + 40
+            liner_top_y = block_y + 38
             liner_h = crank_center_y - liner_top_y - 10
 
+            # Dinding Liner
             painter.setPen(QPen(QColor("#718096"), 2))
             painter.setBrush(QColor("#1a202c"))
             painter.drawRect(QRectF(liner_x, liner_top_y, liner_w, liner_h))
 
-            # Efek Ruang Bakar (Langkah Usaha / Power Stroke di sekitar 360° - 450°)
+            # Hitung bukaan katup (Lift dalam piksel)
+            # Intake terbuka di 0 - 180 derajat
+            intake_lift = 0.0
+            if 0 <= phase <= 180:
+                intake_lift = math.sin(math.radians(phase)) * 11.0
+
+            # Exhaust terbuka di 540 - 720 derajat
+            exhaust_lift = 0.0
+            if 540 <= phase <= 720:
+                exhaust_lift = math.sin(math.radians(phase - 540)) * 11.0
+
+            # Efek Gas di Ruang Bakar
             chamber_h = max(2, piston_top_y - liner_top_y)
             if self.engine_running and self.fuel_flow > 0.1:
-                if 350 <= phase <= 460:
-                    # Pembakaran (Oranye terang memudar)
-                    intensity = max(0, 255 - int((phase - 350) * 2))
+                if 350 <= phase <= 480:
+                    # Pembakaran (Oranye terang)
+                    intensity = max(0, 255 - int((phase - 350) * 1.8))
                     grad = QLinearGradient(cx, liner_top_y, cx, piston_top_y)
                     grad.setColorAt(0, QColor(255, 160, 0, intensity))
-                    grad.setColorAt(1, QColor(255, 60, 0, int(intensity * 0.4)))
+                    grad.setColorAt(1, QColor(255, 60, 0, int(intensity * 0.35)))
                     painter.setBrush(grad)
                     painter.setPen(Qt.NoPen)
                     painter.drawRect(QRectF(liner_x + 1, liner_top_y + 1, liner_w - 2, chamber_h))
                 elif 180 <= phase < 350:
-                    # Kompresi (Biru udara panas)
+                    # Kompresi (Biru udara)
                     alpha = int(((phase - 180) / 170.0) * 140)
                     painter.setBrush(QColor(66, 153, 225, alpha))
                     painter.setPen(Qt.NoPen)
                     painter.drawRect(QRectF(liner_x + 1, liner_top_y + 1, liner_w - 2, chamber_h))
+                elif 540 <= phase <= 720:
+                    # Buang (Abu-abu panas)
+                    painter.setBrush(QColor(160, 174, 192, 65))
+                    painter.setPen(Qt.NoPen)
+                    painter.drawRect(QRectF(liner_x + 1, liner_top_y + 1, liner_w - 2, chamber_h))
 
-            # Connecting Rod (Stang Piston)
+            # Gambar Katup Intake (Kiri) & Exhaust (Kanan)
+            valve_y_base = liner_top_y
+            in_vx = cx - liner_w * 0.24
+            ex_vx = cx + liner_w * 0.24
+
+            # Saluran (Port) menuju manifold
+            painter.setPen(QPen(QColor("#2b6cb0"), 3))
+            painter.drawLine(QPointF(in_vx, valve_y_base - 4), QPointF(in_vx, intake_y))
+            painter.setPen(QPen(QColor("#9b2c2c"), 3))
+            painter.drawLine(QPointF(ex_vx, valve_y_base - 4), QPointF(ex_vx, exhaust_y))
+
+            # Batang & Payung Katup Intake
+            painter.setPen(QPen(QColor("#63b3ed"), 3))
+            painter.drawLine(QPointF(in_vx, valve_y_base - 24 + intake_lift), QPointF(in_vx, valve_y_base + intake_lift))
+            painter.setPen(QPen(QColor("#90cdf4"), 3.5))
+            painter.drawLine(QPointF(in_vx - 8, valve_y_base + intake_lift), QPointF(in_vx + 8, valve_y_base + intake_lift))
+
+            # Batang & Payung Katup Exhaust
+            painter.setPen(QPen(QColor("#fc8181"), 3))
+            painter.drawLine(QPointF(ex_vx, valve_y_base - 24 + exhaust_lift), QPointF(ex_vx, valve_y_base + exhaust_lift))
+            painter.setPen(QPen(QColor("#feb2b2"), 3.5))
+            painter.drawLine(QPointF(ex_vx - 8, valve_y_base + exhaust_lift), QPointF(ex_vx + 8, valve_y_base + exhaust_lift))
+
+            # Connecting Rod
             painter.setPen(QPen(QColor("#cbd5e0"), 6, Qt.SolidLine, Qt.RoundCap))
             painter.drawLine(QPointF(cx, piston_pin_y), QPointF(crank_pin_x, crank_pin_y))
 
@@ -134,7 +224,7 @@ class EngineCrossSectionWidget(QWidget):
             piston_grad.setColorAt(1, QColor("#718096"))
             painter.setPen(QPen(QColor("#2d3748"), 1))
             painter.setBrush(piston_grad)
-            painter.drawRoundedRect(QRectF(liner_x + 2, piston_top_y, liner_w - 4, 34), 3, 3)
+            painter.drawRoundedRect(QRectF(liner_x + 2, piston_top_y, liner_w - 4, 32), 3, 3)
 
             # Ring Piston
             painter.setPen(QPen(QColor("#1a202c"), 1.5))
@@ -144,31 +234,42 @@ class EngineCrossSectionWidget(QWidget):
             # Crankshaft Web & Pin
             painter.setBrush(QColor("#4a5568"))
             painter.setPen(QPen(QColor("#a0aec0"), 1.5))
-            painter.drawEllipse(QPointF(cx, crank_center_y), 10, 10)
+            painter.drawEllipse(QPointF(cx, crank_center_y), 9, 9)
             painter.setBrush(QColor("#e2e8f0"))
-            painter.drawEllipse(QPointF(crank_pin_x, crank_pin_y), 5, 5)
+            painter.drawEllipse(QPointF(crank_pin_x, crank_pin_y), 4.5, 4.5)
 
             # Nomor Silinder
-            painter.setPen(QColor("#a0aec0"))
+            painter.setPen(QColor("#e2e8f0"))
             painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
-            painter.drawText(QRectF(liner_x, liner_top_y - 18, liner_w, 16), Qt.AlignCenter, f"CYL {i+1}")
+            painter.drawText(QRectF(liner_x, block_y - 16, liner_w, 16), Qt.AlignCenter, f"C{i+1}")
 
         # Garis poros Crankshaft utama
         painter.setPen(QPen(QColor("#a0aec0"), 3, Qt.DashLine))
         painter.drawLine(QPointF(block_x + 10, crank_center_y), QPointF(block_x + block_w - 10, crank_center_y))
 
-        # Status Peringatan jika ada
+        # Status Peringatan
         if self.overheat_or_seize:
             painter.setPen(QColor("#fc8181"))
             painter.setFont(QFont("Segoe UI", 14, QFont.Bold))
             painter.drawText(QRectF(0, h - 35, w, 30), Qt.AlignCenter, "ALARM: ENGINE SEIZED / LOW LUBE OIL PRESSURE!")
+
+    def _draw_impeller(self, painter, cx, cy, radius, angle_deg, color):
+        """Menggambar baling-baling turbocharger yang berputar"""
+        painter.save()
+        painter.translate(cx, cy)
+        painter.rotate(angle_deg)
+        painter.setPen(QPen(color, 2.5, Qt.SolidLine, Qt.RoundCap))
+        for k in range(6):
+            rad = math.radians(k * 60)
+            painter.drawLine(QPointF(0, 0), QPointF(math.cos(rad) * radius, math.sin(rad) * radius))
+        painter.restore()
 
 
 class WeichaiSimulatorWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Simulator Marine Diesel - Weichai X6170ZC-5")
-        self.resize(860, 680)
+        self.resize(900, 720)
         self.setStyleSheet("""
             QMainWindow { background-color: #121518; color: #e2e8f0; }
             QGroupBox { border: 1px solid #2d3748; border-radius: 6px; margin-top: 10px; font-weight: bold; color: #cbd5e0; }
@@ -184,14 +285,14 @@ class WeichaiSimulatorWindow(QMainWindow):
         self.target_rpm = 0.0
         self.engine_running = False
         self.starter_pressed = False
-        self.fuel_filter_health = 100  # % (100 = bersih, 0 = buntu)
-        self.oil_level = 100.0          # %
-        self.oil_pressure = 0.0         # Bar (0 - 6 bar)
+        self.fuel_filter_health = 100
+        self.oil_level = 100.0
+        self.oil_pressure = 0.0
+        self.boost_pressure = 0.0
         self.overheat_seize = False
 
         self.init_ui()
 
-        # Timer Simulasi Fisika (50 Hz)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.update_simulation)
         self.timer.start(20)
@@ -201,14 +302,12 @@ class WeichaiSimulatorWindow(QMainWindow):
         self.setCentralWidget(central)
         main_layout = QVBoxLayout(central)
 
-        # 1. Visualisasi Penampang Mesin
         self.engine_view = EngineCrossSectionWidget()
         main_layout.addWidget(self.engine_view)
 
-        # 2. Panel Kontrol & Instrumentasi
         controls_layout = QHBoxLayout()
 
-        # -- Grup Kontrol Utama (Starter & Governor) --
+        # -- Kontrol Utama --
         ctrl_group = QGroupBox("Kontrol Operasi")
         ctrl_grid = QGridLayout(ctrl_group)
 
@@ -235,7 +334,7 @@ class WeichaiSimulatorWindow(QMainWindow):
 
         controls_layout.addWidget(ctrl_group)
 
-        # -- Grup Sistem Pendukung (Fuel Filter & Lube Oil) --
+        # -- Sistem Pendukung --
         sys_group = QGroupBox("Sistem Bahan Bakar & Pelumasan")
         sys_grid = QGridLayout(sys_group)
 
@@ -261,13 +360,13 @@ class WeichaiSimulatorWindow(QMainWindow):
 
         controls_layout.addWidget(sys_group)
 
-        # -- Grup Instrumentasi (Readout) --
+        # -- Instrumentasi --
         inst_group = QGroupBox("Instrumentasi")
         inst_grid = QGridLayout(inst_group)
 
-        inst_grid.addWidget(QLabel("Putaran Mesin (RPM):"), 0, 0)
+        inst_grid.addWidget(QLabel("Putaran Mesin:"), 0, 0)
         self.lbl_rpm = QLabel("0 RPM")
-        self.lbl_rpm.setStyleSheet("font-size: 18px; font-weight: bold; color: #63b3ed;")
+        self.lbl_rpm.setStyleSheet("font-size: 17px; font-weight: bold; color: #63b3ed;")
         inst_grid.addWidget(self.lbl_rpm, 0, 1)
 
         self.bar_rpm = QProgressBar()
@@ -275,15 +374,20 @@ class WeichaiSimulatorWindow(QMainWindow):
         self.bar_rpm.setTextVisible(False)
         inst_grid.addWidget(self.bar_rpm, 1, 0, 1, 2)
 
-        inst_grid.addWidget(QLabel("Tekanan Oli (Bar):"), 2, 0)
+        inst_grid.addWidget(QLabel("Tekanan Oli:"), 2, 0)
         self.lbl_oil_press = QLabel("0.0 Bar")
-        self.lbl_oil_press.setStyleSheet("font-size: 16px; font-weight: bold; color: #ecc94b;")
+        self.lbl_oil_press.setStyleSheet("font-size: 15px; font-weight: bold; color: #ecc94b;")
         inst_grid.addWidget(self.lbl_oil_press, 2, 1)
 
-        inst_grid.addWidget(QLabel("Status Mesin:"), 3, 0)
+        inst_grid.addWidget(QLabel("Turbo Boost:"), 3, 0)
+        self.lbl_boost = QLabel("0.00 Bar")
+        self.lbl_boost.setStyleSheet("font-size: 15px; font-weight: bold; color: #63b3ed;")
+        inst_grid.addWidget(self.lbl_boost, 3, 1)
+
+        inst_grid.addWidget(QLabel("Status Mesin:"), 4, 0)
         self.lbl_status = QLabel("STOPPED")
         self.lbl_status.setStyleSheet("font-weight: bold; color: #a0aec0;")
-        inst_grid.addWidget(self.lbl_status, 3, 1)
+        inst_grid.addWidget(self.lbl_status, 4, 1)
 
         controls_layout.addWidget(inst_group)
         main_layout.addLayout(controls_layout)
@@ -299,7 +403,7 @@ class WeichaiSimulatorWindow(QMainWindow):
         self.engine_running = False
         self.starter_pressed = False
         if self.overheat_seize and self.oil_level > 30:
-            self.overheat_seize = False  # Reset proteksi setelah oli diisi
+            self.overheat_seize = False
 
     def on_filter_changed(self, val):
         self.fuel_filter_health = val
@@ -317,39 +421,31 @@ class WeichaiSimulatorWindow(QMainWindow):
     def update_simulation(self):
         dt = 0.02
 
-        # 1. Logika Starter & Pembakaran
         if self.overheat_seize:
             self.rpm = max(0.0, self.rpm - 120 * dt * 5)
             self.engine_running = False
         elif self.starter_pressed and not self.engine_running:
-            # Motor starter memutar mesin ke ~220 RPM
             self.rpm = min(220.0, self.rpm + 180.0 * dt * 3)
-            # Syarat hidup: RPM cukup dan filter tidak benar-benar buntu
             if self.rpm >= 170.0 and self.fuel_filter_health > 15:
                 self.engine_running = True
         elif self.engine_running:
-            # Hitung pengaruh Fuel Filter ke suplai bahan bakar
             filter_factor = self.fuel_filter_health / 100.0
             gov_target = float(self.slider_gov.value())
 
             if self.fuel_filter_health < 15:
-                # Filter buntu -> mesin mati kelaparan bahan bakar
                 self.engine_running = False
             elif self.fuel_filter_health < 45:
-                # Filter kotor -> RPM drop & hunting (tidak stabil)
                 hunting = random.uniform(-45, 45)
                 self.target_rpm = max(400.0, gov_target * (0.4 + 0.6 * filter_factor) + hunting)
             else:
                 self.target_rpm = gov_target
 
-            # Respons Governor (akselerasi/deselerasi halus)
             diff = self.target_rpm - self.rpm
             self.rpm += diff * 2.5 * dt
         else:
-            # Mesin mati, deselerasi karena gesekan/kompresi
             self.rpm = max(0.0, self.rpm - 350.0 * dt)
 
-        # 2. Logika Tekanan Oli (Lube Oil Pressure)
+        # Tekanan Oli
         if self.rpm > 30 and self.oil_level > 15:
             oil_factor = min(1.0, self.oil_level / 60.0)
             target_press = min(5.8, (self.rpm / 1500.0) * 5.2 * oil_factor + 0.8)
@@ -357,15 +453,23 @@ class WeichaiSimulatorWindow(QMainWindow):
         else:
             self.oil_pressure = max(0.0, self.oil_pressure - 2.0 * dt)
 
-        # Proteksi Tekanan Oli Rendah
+        # Tekanan Boost Turbocharger (naik signifikan di atas 600 RPM)
+        if self.engine_running and self.rpm > 500:
+            target_boost = max(0.0, ((self.rpm - 500) / 1000.0) ** 1.4 * 1.45)
+            self.boost_pressure += (target_boost - self.boost_pressure) * 3.0 * dt
+        else:
+            self.boost_pressure = max(0.0, self.boost_pressure - 1.5 * dt)
+
         if self.engine_running and self.rpm > 450 and self.oil_pressure < 0.8:
             self.overheat_seize = True
             self.engine_running = False
 
-        # 3. Update Visualisasi & Crank Angle
-        # Skalakan kecepatan visual agar piston tetap terlihat jelas di layar
+        # Update Visualisasi
         visual_deg_per_sec = (self.rpm / 60.0) * 360.0 * 0.15
         self.engine_view.crank_angle = (self.engine_view.crank_angle + visual_deg_per_sec * dt) % 720.0
+        # Kecepatan putar visual baling-baling turbo
+        self.engine_view.turbo_angle = (self.engine_view.turbo_angle + (self.rpm * 0.8 + self.boost_pressure * 600) * dt) % 360.0
+        self.engine_view.boost_pressure = self.boost_pressure
         self.engine_view.rpm = self.rpm
         self.engine_view.fuel_flow = (self.fuel_filter_health / 100.0) if self.engine_running else 0.0
         self.engine_view.oil_pressure = self.oil_pressure
@@ -375,10 +479,11 @@ class WeichaiSimulatorWindow(QMainWindow):
         self.engine_view.overheat_or_seize = self.overheat_seize
         self.engine_view.update()
 
-        # 4. Update Label Instrumentasi
+        # Update Label
         self.lbl_rpm.setText(f"{int(self.rpm)} RPM")
         self.bar_rpm.setValue(int(self.rpm))
         self.lbl_oil_press.setText(f"{self.oil_pressure:.1f} Bar")
+        self.lbl_boost.setText(f"{self.boost_pressure:.2f} Bar")
 
         if self.overheat_seize:
             self.lbl_status.setText("ALARM: SEIZED")
